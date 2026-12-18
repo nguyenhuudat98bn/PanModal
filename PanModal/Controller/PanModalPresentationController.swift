@@ -72,6 +72,13 @@ open class PanModalPresentationController: UIPresentationController {
      */
     private var scrollObserver: NSKeyValueObservation?
 
+    /**
+     True while a content offset change is being handled: holding the scroll view in place sets its offset, which
+     reports a change again. When the scroll view does not settle on the offset it is given (seen on iOS 26.4 / 27),
+     that went on until the stack overflowed (EXC_BAD_ACCESS in didPanOnScrollView).
+     */
+    private var isHandlingScrollChange = false
+
     // store the y positions so we don't have to keep re-calculating
 
     /**
@@ -701,10 +708,13 @@ private extension PanModalPresentationController {
             /**
              Incase we have a situation where we have two containerViews in the same presentation
              */
-            guard self?.containerView != nil
+            guard let self = self, self.containerView != nil,
+                  !self.isHandlingScrollChange // the change made while handling one (haltScrolling's own offset)
                 else { return }
 
-            self?.didPanOnScrollView(scrollView, change: change)
+            self.isHandlingScrollChange = true
+            defer { self.isHandlingScrollChange = false }
+            self.didPanOnScrollView(scrollView, change: change)
         }
     }
 
@@ -763,7 +773,11 @@ private extension PanModalPresentationController {
      Halts the scroll of a given scroll view & anchors it at the `scrollViewYOffset`
      */
     func haltScrolling(_ scrollView: UIScrollView) {
-        scrollView.setContentOffset(CGPoint(x: 0, y: scrollViewYOffset), animated: false)
+        let target = CGPoint(x: 0, y: scrollViewYOffset)
+        // Already there: setting it again only reports another change
+        if scrollView.contentOffset != target {
+            scrollView.setContentOffset(target, animated: false)
+        }
         scrollView.showsVerticalScrollIndicator = false
     }
 
